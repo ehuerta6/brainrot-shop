@@ -448,7 +448,10 @@ def _render_prediction_sidebar() -> None:
 
 def _render_god_mode_sidebar() -> None:
     simulation = st.session_state.simulation
-    disabled = simulation is None
+    disabled = (
+        simulation is None
+        or simulation.current_day >= simulation.config.duration
+    )
     st.sidebar.markdown("#### God Mode shocks")
     type_options = ["Random"] + [
         b.brainrot_id for b in BRAINROT_CATALOG[: int(st.session_state["setting_type_count"])]

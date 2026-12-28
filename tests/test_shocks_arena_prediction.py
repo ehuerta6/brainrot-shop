@@ -1,3 +1,5 @@
+import pytest
+
 from app.simulation import (
     SimulationAnalytics,
     SimulationConfig,
@@ -114,6 +116,15 @@ def test_cash_shock_stimulus_and_crash_floor_at_zero():
     assert crash.kind == "crash"
     assert all(a.cash == 0 for a in sim.agents.values())
     assert sum(a.cash for a in sim.agents.values()) == 0
+
+
+def test_market_shocks_cannot_change_a_completed_run():
+    sim = SimulationEngine(
+        SimulationConfig(seed=2, population=4, item_count=4, duration=1)
+    ).run()
+
+    with pytest.raises(ValueError, match="active simulation run"):
+        sim.trigger_cash_shock(delta_per_agent=50)
 
 
 # --- Issue #22: Strategy Arena, Mix & Economy Metrics ---

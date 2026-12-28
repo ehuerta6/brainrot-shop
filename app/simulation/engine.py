@@ -221,8 +221,13 @@ class SimulationEngine:
 
     # --- God Mode / Market Shock triggers (Issue #19) ---
 
+    def _require_active_run_for_shock(self) -> None:
+        if self.current_day >= self.config.duration:
+            raise ValueError("market shocks require an active simulation run")
+
     def trigger_purge_day(self) -> MarketShock:
         """Unlock every agent base for the next complete simulation day."""
+        self._require_active_run_for_shock()
         self.purge_until_day = min(
             self.config.duration,
             max(self.current_day + 1, self.purge_until_day),
@@ -245,6 +250,7 @@ class SimulationEngine:
         multiplier: float = 2.5,
     ) -> MarketShock:
         """Multiply the reference value of a chosen or random brainrot."""
+        self._require_active_run_for_shock()
         if multiplier <= 0:
             raise ValueError("multiplier must be positive")
         active_types = [t for t, c in self.type_supply.items() if c > 0]
@@ -273,6 +279,7 @@ class SimulationEngine:
         discount: float = 0.7,
     ) -> MarketShock:
         """Spawn discounted high-rarity brainrots into the simulation."""
+        self._require_active_run_for_shock()
         if count < 1:
             raise ValueError("supply drop count must be at least 1")
         if discount <= 0 or discount > 1:
@@ -331,6 +338,7 @@ class SimulationEngine:
 
     def trigger_cash_shock(self, delta_per_agent: int = 50) -> MarketShock:
         """Inject (stimulus, >0) or burn (crash, <0) cash globally across agents."""
+        self._require_active_run_for_shock()
         if delta_per_agent == 0:
             raise ValueError("delta_per_agent cannot be zero")
 

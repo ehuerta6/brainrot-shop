@@ -53,6 +53,7 @@ def test_dashboard_keeps_controls_and_seeded_run_results():
     first_trades = list(app.session_state["simulation"].trades)
     assert app.session_state["running"] is False
     assert any(caption.value == "Status: Complete" for caption in app.caption)
+    assert app.button(key="shock-purge").disabled
     assert any(header.value == "Market pulse" for header in app.subheader)
     assert any(header.value == "Brainrot collection" for header in app.subheader)
     assert {expander.label for expander in app.expander} == {
