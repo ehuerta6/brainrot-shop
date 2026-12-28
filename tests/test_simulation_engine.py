@@ -13,6 +13,8 @@ def test_config_rejects_invalid_settings():
         SimulationConfig(population=1)
     with pytest.raises(ValueError, match="type_count must be at least 1"):
         SimulationConfig(type_count=0)
+    with pytest.raises(ValueError, match="brainrots in the catalog"):
+        SimulationConfig(type_count=11)
     with pytest.raises(ValueError, match="duration must be at least 1"):
         SimulationConfig(duration=0)
 
@@ -47,6 +49,12 @@ def test_same_seed_reproduces_trades_and_final_state():
     assert first.daily_history == second.daily_history
     assert first.agents == second.agents
     assert first.items == second.items
+    assert [item.brainrot_name for item in first.items.values()] == [
+        item.brainrot_name for item in second.items.values()
+    ]
+    assert [item.rarity for item in first.items.values()] == [
+        item.rarity for item in second.items.values()
+    ]
 
 
 def test_default_simulation_runs_to_completion():
@@ -154,6 +162,8 @@ def test_reference_price_uses_base_value_then_completed_sale():
     trade = simulation._execute_purchase(1, buyer_id, 1)
 
     assert simulation.reference_price(item.item_type) == trade.price
+    assert trade.brainrot_name == item.brainrot_name
+    assert trade.rarity == item.rarity
 
 
 def test_old_unsold_listing_is_cancelled():

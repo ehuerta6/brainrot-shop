@@ -1,5 +1,6 @@
 from statistics import median
 
+from .catalog import get_brainrot
 from .engine import SimulationEngine
 
 
@@ -24,6 +25,57 @@ class SimulationAnalytics:
                 {"day": trade.day, "price": trade.price}
             )
         return history
+
+    def brainrot_market_stats(self) -> list[dict]:
+        stats = []
+        for brainrot_id, supply in self.simulation.type_supply.items():
+            brainrot = get_brainrot(brainrot_id)
+            items = [
+                item for item in self.simulation.items.values()
+                if item.item_type == brainrot_id
+            ]
+            trades = [
+                trade for trade in self.simulation.trades
+                if trade.item_type == brainrot_id
+            ]
+            prices = [trade.price for trade in trades]
+            previous_window = prices[-10:-5]
+            recent_window = prices[-5:]
+            price_change_percent = None
+            if len(prices) >= 10:
+                previous_price = median(previous_window)
+                recent_price = median(recent_window)
+                price_change_percent = round(
+                    (recent_price - previous_price) / previous_price * 100,
+                    1,
+                )
+
+            stats.append(
+                {
+                    "brainrot_id": brainrot_id,
+                    "name": brainrot.name,
+                    "rarity": brainrot.rarity,
+                    "supply_count": supply,
+                    "owner_count": len({item.owner_id for item in items}),
+                    "active_listing_count": sum(
+                        listing.is_active
+                        and self.simulation.items[listing.item_id].item_type
+                        == brainrot_id
+                        for listing in self.simulation.listings.values()
+                    ),
+                    "sale_count": len(trades),
+                    "trade_volume": sum(prices),
+                    "observed_reference_price": (
+                        self.simulation.reference_price(brainrot_id)
+                        if prices else None
+                    ),
+                    "base_value_estimate": (
+                        max(item.base_value for item in items) if items else None
+                    ),
+                    "price_change_percent": price_change_percent,
+                }
+            )
+        return stats
 
     def reference_prices(self) -> dict[str, dict]:
         traded_types = {trade.item_type for trade in self.simulation.trades}
@@ -50,6 +102,8 @@ class SimulationAnalytics:
                     {
                         "item_id": item.item_id,
                         "item_type": item.item_type,
+                        "brainrot_name": item.brainrot_name,
+                        "rarity": item.rarity,
                         "estimated_value": self.simulation.reference_price(
                             item.item_type
                         ),

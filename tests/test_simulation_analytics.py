@@ -3,7 +3,7 @@ from statistics import median
 
 from simulation.analytics import SimulationAnalytics
 from simulation.engine import SimulationConfig, SimulationEngine
-from simulation.models import DayState, Listing
+from simulation.models import DayState, Listing, Trade
 
 
 def _simulation_with_sales_and_quiet_day():
@@ -19,7 +19,7 @@ def _simulation_with_sales_and_quiet_day():
     )
     sale_items = [
         item for item in simulation.items.values()
-        if item.item_type == "type-1"
+        if item.item_type == "tiki_toki_tamborin"
     ][:2]
 
     for day, (item, price) in enumerate(zip(sale_items, (8, 12)), start=1):
@@ -44,7 +44,7 @@ def _simulation_with_sales_and_quiet_day():
 
     unsold_item = next(
         item for item in simulation.items.values()
-        if item.item_type == "type-2"
+        if item.item_type == "pizzapuma_mozzarelli"
     )
     listing_id = len(simulation.listings) + 1
     simulation.listings[listing_id] = Listing(
@@ -78,16 +78,16 @@ def test_daily_sales_ignore_unsold_listings_and_keep_quiet_days():
 def test_reference_prices_and_price_history_use_completed_sales_only():
     analytics = SimulationAnalytics(_simulation_with_sales_and_quiet_day())
 
-    assert analytics.reference_prices()["type-1"] == {
+    assert analytics.reference_prices()["tiki_toki_tamborin"] == {
         "price": 10,
         "uses_base_value_estimate": False,
     }
-    assert analytics.reference_prices()["type-2"]["uses_base_value_estimate"]
-    assert analytics.price_history_by_type()["type-1"] == [
+    assert analytics.reference_prices()["pizzapuma_mozzarelli"]["uses_base_value_estimate"]
+    assert analytics.price_history_by_type()["tiki_toki_tamborin"] == [
         {"day": 1, "price": 8},
         {"day": 2, "price": 12},
     ]
-    assert analytics.price_history_by_type()["type-2"] == []
+    assert analytics.price_history_by_type()["pizzapuma_mozzarelli"] == []
 
 
 def test_type_without_items_has_no_reference_price_or_base_estimate():
@@ -97,7 +97,7 @@ def test_type_without_items_has_no_reference_price_or_base_estimate():
         )
     )
 
-    assert analytics.reference_prices()["type-2"] == {
+    assert analytics.reference_prices()["pizzapuma_mozzarelli"] == {
         "price": None,
         "uses_base_value_estimate": False,
     }
@@ -108,7 +108,7 @@ def test_agent_wealth_marks_base_value_estimates_and_includes_inventory():
     summaries = analytics.agent_summaries()
     unsold_item = next(
         item for item in analytics.simulation.items.values()
-        if item.item_type == "type-2"
+        if item.item_type == "pizzapuma_mozzarelli"
     )
     owner_summary = next(
         summary for summary in summaries
@@ -173,6 +173,7 @@ def test_reading_analytics_does_not_change_simulation_state():
     analytics.agent_summaries()
     analytics.wealth_distribution()
     analytics.strategy_comparison()
+    analytics.brainrot_market_stats()
 
     assert before == (
         simulation.current_day,
@@ -182,3 +183,82 @@ def test_reading_analytics_does_not_change_simulation_state():
         simulation.trades,
         simulation.daily_history,
     )
+
+
+def test_brainrot_market_stats_report_empty_supply_without_inventing_values():
+    analytics = SimulationAnalytics(
+        SimulationEngine(
+            SimulationConfig(population=3, item_count=0, type_count=2)
+        )
+    )
+
+    first = analytics.brainrot_market_stats()[0]
+
+    assert first["name"] == "Tiki Toki Tamborín"
+    assert first["rarity"] == "Common"
+    assert first["supply_count"] == 0
+    assert first["owner_count"] == 0
+    assert first["sale_count"] == 0
+    assert first["observed_reference_price"] is None
+    assert first["base_value_estimate"] is None
+    assert first["price_change_percent"] is None
+
+
+def test_brainrot_market_stats_distinguish_estimates_from_observed_sales():
+    simulation = SimulationEngine(
+        SimulationConfig(population=3, item_count=1, type_count=2)
+    )
+    analytics = SimulationAnalytics(simulation)
+
+    stats = analytics.brainrot_market_stats()
+    held = next(row for row in stats if row["supply_count"] == 1)
+    absent = next(row for row in stats if row["supply_count"] == 0)
+
+    assert held["owner_count"] == 1
+    assert held["sale_count"] == 0
+    assert held["observed_reference_price"] is None
+    assert held["base_value_estimate"] is not None
+    assert held["price_change_percent"] is None
+    assert absent["owner_count"] == 0
+    assert absent["base_value_estimate"] is None
+
+
+def test_brainrot_market_stats_follow_sales_and_current_ownership():
+    simulation = SimulationEngine(
+        SimulationConfig(population=3, item_count=2, type_count=1)
+    )
+    item_ids = list(simulation.items)
+    first_agent, second_agent = list(simulation.agents)[:2]
+    for item_id in item_ids:
+        simulation.items[item_id].owner_id = first_agent
+    item = simulation.items[item_ids[0]]
+    simulation.listings[1] = Listing(
+        1, item.item_id, first_agent, 25, 1
+    )
+    trade = simulation._execute_purchase(1, second_agent, 1)
+    stats = SimulationAnalytics(simulation).brainrot_market_stats()[0]
+
+    assert stats["name"] == trade.brainrot_name
+    assert stats["rarity"] == trade.rarity
+    assert stats["supply_count"] == 2
+    assert stats["owner_count"] == 2
+    assert stats["sale_count"] == 1
+    assert stats["trade_volume"] == 25
+    assert stats["observed_reference_price"] == 25
+    assert stats["price_change_percent"] is None
+
+
+def test_brainrot_price_movement_requires_two_complete_trade_windows():
+    simulation = SimulationEngine(
+        SimulationConfig(population=3, item_count=1, type_count=1)
+    )
+    item = next(iter(simulation.items.values()))
+    simulation.trades = [
+        Trade(day=index + 1, item_id=item.item_id, item_type=item.item_type,
+              buyer_id=1, seller_id=2, price=10 if index < 5 else 20)
+        for index in range(10)
+    ]
+
+    stats = SimulationAnalytics(simulation).brainrot_market_stats()[0]
+
+    assert stats["price_change_percent"] == 100.0

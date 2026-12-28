@@ -3,6 +3,7 @@ from collections import Counter
 from dataclasses import dataclass
 from statistics import median
 
+from .catalog import BRAINROT_CATALOG, get_brainrot
 from .models import Agent, DayState, Item, Listing, Trade
 
 
@@ -41,6 +42,11 @@ class SimulationConfig:
             raise ValueError("item_count cannot be negative")
         if self.type_count < 1:
             raise ValueError("type_count must be at least 1")
+        if self.type_count > len(BRAINROT_CATALOG):
+            raise ValueError(
+                f"type_count cannot exceed the {len(BRAINROT_CATALOG)} "
+                "brainrots in the catalog"
+            )
         if self.preference_interval < 1:
             raise ValueError("preference_interval must be at least 1")
         if self.duration < 1:
@@ -102,7 +108,10 @@ class SimulationEngine:
         return self
 
     def _create_type_supply(self) -> dict[str, int]:
-        types = [f"type-{index + 1}" for index in range(self.config.type_count)]
+        types = [
+            brainrot.brainrot_id
+            for brainrot in BRAINROT_CATALOG[:self.config.type_count]
+        ]
         counts = [0] * len(types)
         item_count = self.config.item_count
 
@@ -143,13 +152,13 @@ class SimulationEngine:
 
         for index, item_type in enumerate(item_types):
             item_id = index + 1
-            type_index = int(item_type.split("-")[1])
             scarcity = max(0, average_supply - self.type_supply[item_type])
+            brainrot = get_brainrot(item_type)
             self.items[item_id] = Item(
                 item_id=item_id,
                 item_type=item_type,
                 owner_id=self.random.randrange(1, self.config.population + 1),
-                base_value=10 + 2 * (self.config.type_count - type_index) + scarcity,
+                base_value=brainrot.base_value + scarcity,
             )
 
     def _update_preferences(self, day: int) -> None:

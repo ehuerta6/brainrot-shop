@@ -181,11 +181,19 @@ def _render_live_dashboard() -> None:
     else:
         st.info("No daily results are available yet.")
 
-    st.subheader("Sale price history by type")
+    st.subheader("Sale price history by brainrot")
     price_history = analytics.price_history_by_type()
+    brainrot_stats = {
+        row["brainrot_id"]: row for row in analytics.brainrot_market_stats()
+    }
     price_rows = [
-        {"day": point["day"], "item_type": item_type, "price": point["price"]}
-        for item_type, points in price_history.items()
+        {
+            "day": point["day"],
+            "brainrot": brainrot_stats[brainrot_id]["name"],
+            "rarity": brainrot_stats[brainrot_id]["rarity"],
+            "price": point["price"],
+        }
+        for brainrot_id, points in price_history.items()
         for point in points
     ]
     if price_rows:
@@ -193,7 +201,7 @@ def _render_live_dashboard() -> None:
             price_rows,
             x="day",
             y="price",
-            color="item_type",
+            color="brainrot",
             x_label="Day",
             y_label="Sale price (coins)",
         )
@@ -202,21 +210,28 @@ def _render_live_dashboard() -> None:
 
     reference_rows = [
         {
-            "Item type": item_type,
-            "Reference price (coins)": (
-                details["price"]
-                if details["price"] is not None
-                else "Unavailable"
+            "Brainrot": row["name"],
+            "Rarity": row["rarity"],
+            "In collection": row["supply_count"],
+            "Completed sales": row["sale_count"],
+            "Market price (coins)": row["observed_reference_price"],
+            "Price status": (
+                "Observed"
+                if row["observed_reference_price"] is not None
+                else "No sales"
+                if row["supply_count"]
+                else "No items"
             ),
-            "Valuation": (
-                "Base value estimate"
-                if details["uses_base_value_estimate"]
-                else "Completed sales"
-                if details["price"] is not None
+            "Movement (%)": row["price_change_percent"],
+            "Movement status": (
+                "Observed"
+                if row["price_change_percent"] is not None
+                else "Need 10 sales"
+                if row["supply_count"]
                 else "No items"
             ),
         }
-        for item_type, details in analytics.reference_prices().items()
+        for row in brainrot_stats.values()
     ]
     st.dataframe(reference_rows, hide_index=True, width="stretch")
 
@@ -275,7 +290,8 @@ def _render_live_dashboard() -> None:
                 {
                     "Day": trade.day,
                     "Item": trade.item_id,
-                    "Type": trade.item_type,
+                    "Brainrot": trade.brainrot_name,
+                    "Rarity": trade.rarity,
                     "Buyer": trade.buyer_id,
                     "Seller": trade.seller_id,
                     "Price (coins)": trade.price,
