@@ -207,6 +207,16 @@ def build_graph_payload(
         reverse=True,
     )
 
+    shocks_payload = [
+        {
+            "day": s.day,
+            "kind": s.kind,
+            "label": s.label,
+            "detail": s.detail,
+        }
+        for s in getattr(simulation, "shocks", [])[-8:]
+    ]
+
     return {
         "day": day,
         "steal_mode": simulation.config.steal_mode,
@@ -214,6 +224,7 @@ def build_graph_payload(
         "sectors": sectors,
         "nodes": nodes,
         "edges": edges,
+        "shocks": shocks_payload,
     }
 
 
@@ -448,6 +459,13 @@ function updateInspector(n) {{
   if (!n) {{
     const steals = allEdges.filter(e => e.kind === "steal_success").reduce((a, e) => a + e.count, 0);
     const blocked = allEdges.filter(e => e.kind === "steal_blocked").reduce((a, e) => a + e.count, 0);
+    const shocks = DATA.shocks || [];
+    const shocksHtml = shocks.length
+      ? `<div class="sec-head">Recent shocks (${{shocks.length}})</div><ul class="conn-list">` +
+        shocks.slice(-4).reverse().map(s =>
+          `<li class="conn-item" style="border-left-color:#F59E0B"><span>D${{s.day}} · ${{s.label}}</span><span class="conn-meta">⚡</span></li>`
+        ).join("") + `</ul>`
+      : "";
     inspector.innerHTML = `
       <h3>Overview</h3>
       <div class="stat-row"><span>Day</span><strong>${{DATA.day}}</strong></div>
@@ -455,6 +473,8 @@ function updateInspector(n) {{
       <div class="stat-row"><span>Unique links</span><strong>${{allEdges.length}}</strong></div>
       <div class="stat-row"><span>Steals (ok / blk)</span><strong>${{steals}} / ${{blocked}}</strong></div>
       <div class="stat-row"><span>Mode</span><strong>${{DATA.steal_mode ? "Steal" : "Classic"}}</strong></div>
+      <div class="stat-row"><span>Shocks</span><strong>${{shocks.length}}</strong></div>
+      ${{shocksHtml}}
       <p class="hint">
         Hover or select any node to trace its exact connections. Node coordinates stay fixed across ticks so movement patterns stay legible.
       </p>`;

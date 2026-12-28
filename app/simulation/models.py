@@ -81,6 +81,16 @@ class InteractionEvent:
 
 
 @dataclass(frozen=True)
+class MarketShock:
+    day: int
+    kind: str  # "purge_day" | "hype_wave" | "supply_drop" | "stimulus" | "crash"
+    label: str
+    detail: str
+    target_type: str | None = None
+    amount: int = 0
+
+
+@dataclass(frozen=True)
 class DayState:
     day: int
     trades: tuple[Trade, ...]
