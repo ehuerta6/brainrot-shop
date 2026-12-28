@@ -1,3 +1,4 @@
+from collections import Counter, defaultdict
 from statistics import median
 
 from .catalog import get_brainrot
@@ -27,18 +28,26 @@ class SimulationAnalytics:
         return history
 
     def brainrot_market_stats(self) -> list[dict]:
+        items_by_type: dict[str, list] = defaultdict(list)
+        for item in self.simulation.items.values():
+            items_by_type[item.item_type].append(item)
+
+        trades_by_type: dict[str, list[int]] = defaultdict(list)
+        for trade in self.simulation.trades:
+            trades_by_type[trade.item_type].append(trade.price)
+
+        active_listings_by_type: Counter[str] = Counter()
+        for listing in self.simulation.listings.values():
+            if listing.is_active:
+                active_listings_by_type[
+                    self.simulation.items[listing.item_id].item_type
+                ] += 1
+
         stats = []
         for brainrot_id, supply in self.simulation.type_supply.items():
             brainrot = get_brainrot(brainrot_id)
-            items = [
-                item for item in self.simulation.items.values()
-                if item.item_type == brainrot_id
-            ]
-            trades = [
-                trade for trade in self.simulation.trades
-                if trade.item_type == brainrot_id
-            ]
-            prices = [trade.price for trade in trades]
+            items = items_by_type.get(brainrot_id, [])
+            prices = trades_by_type.get(brainrot_id, [])
             previous_window = prices[-10:-5]
             recent_window = prices[-5:]
             price_change_percent = None
@@ -57,13 +66,8 @@ class SimulationAnalytics:
                     "rarity": brainrot.rarity,
                     "supply_count": supply,
                     "owner_count": len({item.owner_id for item in items}),
-                    "active_listing_count": sum(
-                        listing.is_active
-                        and self.simulation.items[listing.item_id].item_type
-                        == brainrot_id
-                        for listing in self.simulation.listings.values()
-                    ),
-                    "sale_count": len(trades),
+                    "active_listing_count": active_listings_by_type[brainrot_id],
+                    "sale_count": len(prices),
                     "trade_volume": sum(prices),
                     "observed_reference_price": (
                         self.simulation.reference_price(brainrot_id)
@@ -92,24 +96,25 @@ class SimulationAnalytics:
 
     def agent_summaries(self) -> list[dict]:
         traded_types = {trade.item_type for trade in self.simulation.trades}
+        items_by_owner: dict[int, list] = defaultdict(list)
+        for item in self.simulation.items.values():
+            items_by_owner[item.owner_id].append(item)
+
         summaries = []
         for agent in self.simulation.agents.values():
-            inventory = []
-            for item in self.simulation.items.values():
-                if item.owner_id != agent.agent_id:
-                    continue
-                inventory.append(
-                    {
-                        "item_id": item.item_id,
-                        "item_type": item.item_type,
-                        "brainrot_name": item.brainrot_name,
-                        "rarity": item.rarity,
-                        "estimated_value": self.simulation.reference_price(
-                            item.item_type
-                        ),
-                        "uses_base_value_estimate": item.item_type not in traded_types,
-                    }
-                )
+            inventory = [
+                {
+                    "item_id": item.item_id,
+                    "item_type": item.item_type,
+                    "brainrot_name": item.brainrot_name,
+                    "rarity": item.rarity,
+                    "estimated_value": self.simulation.reference_price(
+                        item.item_type
+                    ),
+                    "uses_base_value_estimate": item.item_type not in traded_types,
+                }
+                for item in items_by_owner.get(agent.agent_id, [])
+            ]
             inventory_value = sum(
                 item["estimated_value"] for item in inventory
             )

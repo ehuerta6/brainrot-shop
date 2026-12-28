@@ -1,5 +1,5 @@
-from services.market_service import MarketService
 from exceptions.base_error import BrainrotShopError
+from services.market_service import MarketService
 
 market_service = MarketService()
 
@@ -15,7 +15,7 @@ def prompt_buy_listing(current_user_id: int) -> None:
 
     try:
         purchase_summary = market_service.buy_listing(listing_id, current_user_id)
-        print(f"\nPurchase successful!")
+        print("\nPurchase successful!")
         print(f"  Listing ID: {purchase_summary['listing_id']}")
         print(f"  Item ID:    {purchase_summary['item_id']}")
         print(f"  Seller ID:  {purchase_summary['seller_id']}")

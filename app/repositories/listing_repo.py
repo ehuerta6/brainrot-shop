@@ -1,5 +1,5 @@
-from repositories.base_repo import BaseRepo
 from models.marketplace_listing import MarketplaceListing
+from repositories.base_repo import BaseRepo
 
 
 class ListingRepo(BaseRepo):

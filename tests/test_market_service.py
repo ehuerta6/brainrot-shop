@@ -1,9 +1,9 @@
-import pytest
 from unittest.mock import patch
 
-from exceptions.listing_error import ListingNotFoundError, ListingInactiveError
+import pytest
+from exceptions.listing_error import ListingInactiveError, ListingNotFoundError
 from exceptions.market_error import CannotBuyOwnListingError
-from exceptions.user_error import UserNotFoundError, InsufficientBalanceError
+from exceptions.user_error import InsufficientBalanceError, UserNotFoundError
 
 
 def _seed_purchase(temp_user_service, temp_item_service, temp_listing_service):
@@ -301,9 +301,8 @@ class TestRollbackOnFailure:
             temp_market_service.item_service,
             "transfer_ownership",
             side_effect=RuntimeError("disk error"),
-        ):
-            with pytest.raises(RuntimeError):
-                temp_market_service.buy_listing(listing_id=1, buyer_id=2)
+        ), pytest.raises(RuntimeError):
+            temp_market_service.buy_listing(listing_id=1, buyer_id=2)
 
         buyer = temp_user_service.get_user_by_id(2)
         assert buyer["balance"] == 500.0
@@ -320,9 +319,8 @@ class TestRollbackOnFailure:
             temp_market_service.item_service,
             "transfer_ownership",
             side_effect=RuntimeError("disk error"),
-        ):
-            with pytest.raises(RuntimeError):
-                temp_market_service.buy_listing(listing_id=1, buyer_id=2)
+        ), pytest.raises(RuntimeError):
+            temp_market_service.buy_listing(listing_id=1, buyer_id=2)
 
         seller = temp_user_service.get_user_by_id(1)
         assert seller["balance"] == 100.0
@@ -339,9 +337,8 @@ class TestRollbackOnFailure:
             temp_market_service.listing_service,
             "deactivate_listing",
             side_effect=RuntimeError("disk error"),
-        ):
-            with pytest.raises(RuntimeError):
-                temp_market_service.buy_listing(listing_id=1, buyer_id=2)
+        ), pytest.raises(RuntimeError):
+            temp_market_service.buy_listing(listing_id=1, buyer_id=2)
 
         item = temp_item_service.get_item_by_id(1)
         assert item["owner_id"] == 1
@@ -358,9 +355,8 @@ class TestRollbackOnFailure:
             temp_market_service.item_service,
             "transfer_ownership",
             side_effect=RuntimeError("disk error"),
-        ):
-            with pytest.raises(RuntimeError):
-                temp_market_service.buy_listing(listing_id=1, buyer_id=2)
+        ), pytest.raises(RuntimeError):
+            temp_market_service.buy_listing(listing_id=1, buyer_id=2)
 
         listing = temp_listing_service.get_listing_by_id(1)
         assert listing["is_active"] is True

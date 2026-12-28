@@ -1,5 +1,5 @@
-from services.user_service import UserService
 from exceptions.base_error import BrainrotShopError
+from services.user_service import UserService
 
 user_service = UserService()
 
@@ -38,7 +38,7 @@ def prompt_create_user() -> None:
 
     try:
         user = user_service.create_user(username, balance)
-        print(f"\nUser created!")
+        print("\nUser created!")
         print(f"  ID:       {user['user_id']}")
         print(f"  Username: {user['username']}")
         print(f"  Balance:  ${user['balance']:.2f}")
@@ -88,7 +88,7 @@ def prompt_add_balance(current_user_id: int) -> None:
 
     try:
         user = user_service.add_balance(amount, current_user_id)
-        print(f"\nBalance updated!")
+        print("\nBalance updated!")
         print(f"  Username:    {user['username']}")
         print(f"  New Balance: ${user['balance']:.2f}")
     except BrainrotShopError as error:
@@ -106,7 +106,7 @@ def prompt_remove_balance(current_user_id: int) -> None:
 
     try:
         user = user_service.remove_balance(amount, current_user_id)
-        print(f"\nBalance updated!")
+        print("\nBalance updated!")
         print(f"  Username:    {user['username']}")
         print(f"  New Balance: ${user['balance']:.2f}")
     except BrainrotShopError as error:

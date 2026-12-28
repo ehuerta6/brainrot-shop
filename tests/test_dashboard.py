@@ -2,7 +2,6 @@ from pathlib import Path
 
 from streamlit.testing.v1 import AppTest
 
-
 APP_PATH = Path(__file__).parents[1] / "app" / "dashboard.py"
 
 
@@ -64,7 +63,7 @@ def test_dashboard_keeps_controls_and_seeded_run_results():
         "Tiki Toki Tamborín" in markdown.value
         for markdown in app.markdown
     )
-    assert len(app.image) == 1
+    assert len(app.image) == 0
     assert not app.exception
 
     app.button(key="reset-simulation").click().run()

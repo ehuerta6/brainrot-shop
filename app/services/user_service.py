@@ -1,8 +1,14 @@
 import logging
 
-from app.exceptions.user_error import DuplicateUsernameError, InsufficientBalanceError, UserNotFoundError, InvalidAmountError
 from models.user import User
 from repositories.user_repo import UserRepo
+
+from app.exceptions.user_error import (
+    DuplicateUsernameError,
+    InsufficientBalanceError,
+    InvalidAmountError,
+    UserNotFoundError,
+)
 
 logger = logging.getLogger(__name__)
 
