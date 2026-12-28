@@ -67,6 +67,13 @@ def _reset_simulation() -> None:
     st.session_state.settings_error = None
 
 
+def _render_pulse_item(column, label: str, value: str, detail: str) -> None:
+    with column:
+        st.caption(label)
+        st.markdown(f"**{value}**")
+        st.caption(detail)
+
+
 def _render_settings() -> None:
     st.sidebar.header("Simulation settings")
     with st.sidebar.form("simulation-settings"):
@@ -182,10 +189,15 @@ def _render_live_dashboard() -> None:
         and row["price_change_percent"] < 0
     ]
     movement_wait = (
-        "Needs 10 sales" if circulating else "No items in this run"
+        "Needs 10 sales"
+        if any(
+            row["supply_count"] and row["price_change_percent"] is None
+            for row in stats
+        )
+        else "No price movement"
+        if circulating
+        else "No items in this run"
     )
-    st.subheader("Market pulse")
-    pulse_columns = st.columns(4)
     most_traded = max(traded, key=lambda row: row["sale_count"], default=None)
     scarcest = min(circulating, key=lambda row: row["supply_count"], default=None)
     top_riser = max(
@@ -198,35 +210,49 @@ def _render_live_dashboard() -> None:
         key=lambda row: row["price_change_percent"],
         default=None,
     )
-    pulse_columns[0].metric(
-        "Most traded",
-        most_traded["name"] if most_traded else "No sales yet",
-        f"{most_traded['sale_count']} sales" if most_traded else None,
+    st.subheader("Market pulse")
+    pulse_column, art_column = st.columns(
+        [1.2, 0.8], gap="large", vertical_alignment="center"
     )
-    pulse_columns[1].metric(
-        "Scarcest in collection",
-        scarcest["name"] if scarcest else "No items",
-        f"{scarcest['supply_count']} in circulation" if scarcest else None,
-    )
-    pulse_columns[2].metric(
-        "Rising",
-        top_riser["name"] if top_riser else "No signal",
-        f"+{top_riser['price_change_percent']:.1f}%"
-        if top_riser else movement_wait,
-    )
-    pulse_columns[3].metric(
-        "Falling",
-        top_faller["name"] if top_faller else "No signal",
-        f"{top_faller['price_change_percent']:.1f}%"
-        if top_faller else movement_wait,
-    )
+    with pulse_column:
+        top_pulse_row = st.columns(2)
+        bottom_pulse_row = st.columns(2)
+        _render_pulse_item(
+            top_pulse_row[0],
+            "Most traded",
+            most_traded["name"] if most_traded else "No sales yet",
+            f"{most_traded['sale_count']} completed sales"
+            if most_traded else "No completed sales yet",
+        )
+        _render_pulse_item(
+            top_pulse_row[1],
+            "Scarcest in collection",
+            scarcest["name"] if scarcest else "No items",
+            f"{scarcest['supply_count']} in circulation"
+            if scarcest else "No items in this run",
+        )
+        _render_pulse_item(
+            bottom_pulse_row[0],
+            "Rising",
+            top_riser["name"] if top_riser else "No signal",
+            f"+{top_riser['price_change_percent']:.1f}%"
+            if top_riser else movement_wait,
+        )
+        _render_pulse_item(
+            bottom_pulse_row[1],
+            "Falling",
+            top_faller["name"] if top_faller else "No signal",
+            f"{top_faller['price_change_percent']:.1f}%"
+            if top_faller else movement_wait,
+        )
+    with art_column:
+        st.image(
+            BRAINROT_ROSTER_ART,
+            width="stretch",
+            caption="Original BrainrotShop character collection",
+        )
 
     st.subheader("Brainrot collection")
-    st.image(
-        BRAINROT_ROSTER_ART,
-        width=720,
-        caption="Original BrainrotShop character collection",
-    )
     for start in range(0, len(stats), 3):
         card_columns = st.columns(3)
         for column, row in zip(card_columns, stats[start:start + 3]):
@@ -379,10 +405,9 @@ def _render_live_dashboard() -> None:
 def main() -> None:
     st.set_page_config(page_title="BrainrotShop Market Simulator", layout="wide")
     _initialize_session()
-    st.title("Local market simulator")
+    st.title("Brainrot market")
     st.write(
-        "Configure a seeded closed market, run it one day at a time, and inspect "
-        "completed sales and wealth in this session."
+        "A seeded collectible market to track rarity, trades, and price moves."
     )
     _render_settings()
     _render_controls()
