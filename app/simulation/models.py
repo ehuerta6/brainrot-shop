@@ -1,5 +1,7 @@
 from dataclasses import dataclass
 
+from .catalog import get_brainrot
+
 
 @dataclass
 class Agent:
@@ -16,6 +18,14 @@ class Item:
     item_type: str
     owner_id: int
     base_value: int
+
+    @property
+    def brainrot_name(self) -> str:
+        return get_brainrot(self.item_type).name
+
+    @property
+    def rarity(self) -> str:
+        return get_brainrot(self.item_type).rarity
 
 
 @dataclass
@@ -36,6 +46,14 @@ class Trade:
     buyer_id: int
     seller_id: int
     price: int
+
+    @property
+    def brainrot_name(self) -> str:
+        return get_brainrot(self.item_type).name
+
+    @property
+    def rarity(self) -> str:
+        return get_brainrot(self.item_type).rarity
 
 
 @dataclass(frozen=True)
