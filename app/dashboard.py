@@ -1,6 +1,7 @@
 import streamlit as st
 
 from simulation import SimulationAnalytics, SimulationConfig, SimulationEngine
+from simulation.catalog import BRAINROT_CATALOG
 
 
 DEFAULT_SETTINGS = SimulationConfig()
@@ -78,7 +79,11 @@ def _render_settings() -> None:
             "Items", min_value=0, step=1, key="setting_item_count"
         )
         st.number_input(
-            "Item types", min_value=1, step=1, key="setting_type_count"
+            "Brainrots in the collection",
+            min_value=1,
+            max_value=len(BRAINROT_CATALOG),
+            step=1,
+            key="setting_type_count",
         )
         st.number_input(
             "Preference interval (days)", min_value=1, step=1,
@@ -143,166 +148,224 @@ def _render_live_dashboard() -> None:
             st.rerun()
 
     analytics = SimulationAnalytics(simulation)
-    status = "Running" if st.session_state.running else "Paused or complete"
-    if simulation.current_day >= simulation.config.duration:
-        status = "Complete"
+    status = (
+        "Complete"
+        if simulation.current_day >= simulation.config.duration
+        else "Running"
+        if st.session_state.running
+        else "Paused"
+    )
     st.caption(f"Status: {status}")
 
+    stats = analytics.brainrot_market_stats()
+    total_volume = sum(row["trade_volume"] for row in stats)
     metric_columns = st.columns(3)
     metric_columns[0].metric(
         "Current day", f"{simulation.current_day} / {simulation.config.duration}"
     )
-    metric_columns[1].metric(
-        "Total money (coins)",
-        f"{sum(agent.cash for agent in simulation.agents.values()):,}",
+    metric_columns[1].metric("Completed sales", f"{len(simulation.trades):,}")
+    metric_columns[2].metric("Coins traded", f"{total_volume:,}")
+
+    traded = [row for row in stats if row["sale_count"]]
+    circulating = [row for row in stats if row["supply_count"]]
+    rising = [
+        row for row in stats
+        if row["price_change_percent"] is not None
+        and row["price_change_percent"] > 0
+    ]
+    falling = [
+        row for row in stats
+        if row["price_change_percent"] is not None
+        and row["price_change_percent"] < 0
+    ]
+    movement_wait = (
+        "Needs 10 sales" if circulating else "No items in this run"
     )
-    metric_columns[2].metric("Completed sales", f"{len(simulation.trades):,}")
+    st.subheader("Market pulse")
+    pulse_columns = st.columns(4)
+    most_traded = max(traded, key=lambda row: row["sale_count"], default=None)
+    scarcest = min(circulating, key=lambda row: row["supply_count"], default=None)
+    top_riser = max(
+        rising,
+        key=lambda row: row["price_change_percent"],
+        default=None,
+    )
+    top_faller = min(
+        falling,
+        key=lambda row: row["price_change_percent"],
+        default=None,
+    )
+    pulse_columns[0].metric(
+        "Most traded",
+        most_traded["name"] if most_traded else "No sales yet",
+        f"{most_traded['sale_count']} sales" if most_traded else None,
+    )
+    pulse_columns[1].metric(
+        "Scarcest in collection",
+        scarcest["name"] if scarcest else "No items",
+        f"{scarcest['supply_count']} in circulation" if scarcest else None,
+    )
+    pulse_columns[2].metric(
+        "Rising",
+        top_riser["name"] if top_riser else "No signal",
+        f"+{top_riser['price_change_percent']:.1f}%"
+        if top_riser else movement_wait,
+    )
+    pulse_columns[3].metric(
+        "Falling",
+        top_faller["name"] if top_faller else "No signal",
+        f"{top_faller['price_change_percent']:.1f}%"
+        if top_faller else movement_wait,
+    )
 
-    st.subheader("Daily market activity")
-    daily_sales = analytics.daily_sales()
-    if daily_sales:
-        sales_column, volume_column = st.columns(2)
-        sales_column.caption("Completed sales each day")
-        sales_column.line_chart(
-            daily_sales,
-            x="day",
-            y="sale_count",
-            x_label="Day",
-            y_label="Completed sales",
-        )
-        volume_column.caption("Total sale value each day")
-        volume_column.line_chart(
-            daily_sales,
-            x="day",
-            y="volume",
-            x_label="Day",
-            y_label="Volume (coins)",
-        )
-    else:
-        st.info("No daily results are available yet.")
+    st.subheader("Brainrot collection")
+    for start in range(0, len(stats), 3):
+        card_columns = st.columns(3)
+        for column, row in zip(card_columns, stats[start:start + 3]):
+            with column:
+                with st.container(border=True):
+                    st.markdown(f"#### {row['name']}")
+                    st.caption(f"{row['rarity']} rarity")
+                    st.write(
+                        f"{row['supply_count']} in collection · "
+                        f"{row['sale_count']} completed sales"
+                    )
+                    if row["observed_reference_price"] is not None:
+                        market_price = f"{row['observed_reference_price']:,}"
+                    elif row["supply_count"]:
+                        market_price = "No sales"
+                    else:
+                        market_price = "No items"
+                    st.metric(
+                        "Market price (coins)",
+                        market_price,
+                    )
+                    if row["price_change_percent"] is not None:
+                        movement = row["price_change_percent"]
+                        direction = (
+                            "Rising" if movement > 0
+                            else "Falling" if movement < 0
+                            else "Flat"
+                        )
+                        st.caption(f"{direction}: {movement:+.1f}%")
+                    elif row["supply_count"]:
+                        st.caption("Price trend appears after 10 completed sales.")
+                    else:
+                        st.caption("No items in this run.")
 
-    st.subheader("Sale price history by brainrot")
-    price_history = analytics.price_history_by_type()
-    brainrot_stats = {
-        row["brainrot_id"]: row for row in analytics.brainrot_market_stats()
-    }
-    price_rows = [
-        {
-            "day": point["day"],
-            "brainrot": brainrot_stats[brainrot_id]["name"],
-            "rarity": brainrot_stats[brainrot_id]["rarity"],
-            "price": point["price"],
-        }
-        for brainrot_id, points in price_history.items()
-        for point in points
-    ]
-    if price_rows:
-        st.line_chart(
-            price_rows,
-            x="day",
-            y="price",
-            color="brainrot",
-            x_label="Day",
-            y_label="Sale price (coins)",
-        )
-    else:
-        st.info("No completed sales yet; no sale prices are available.")
+    with st.expander("Market history and recent sales"):
+        st.subheader("Daily market activity")
+        daily_sales = analytics.daily_sales()
+        if daily_sales:
+            sales_column, volume_column = st.columns(2)
+            sales_column.line_chart(
+                daily_sales,
+                x="day",
+                y="sale_count",
+                x_label="Day",
+                y_label="Completed sales",
+            )
+            volume_column.line_chart(
+                daily_sales,
+                x="day",
+                y="volume",
+                x_label="Day",
+                y_label="Volume (coins)",
+            )
+        else:
+            st.info("No daily results are available yet.")
 
-    reference_rows = [
-        {
-            "Brainrot": row["name"],
-            "Rarity": row["rarity"],
-            "In collection": row["supply_count"],
-            "Completed sales": row["sale_count"],
-            "Market price (coins)": row["observed_reference_price"],
-            "Price status": (
-                "Observed"
-                if row["observed_reference_price"] is not None
-                else "No sales"
-                if row["supply_count"]
-                else "No items"
-            ),
-            "Movement (%)": row["price_change_percent"],
-            "Movement status": (
-                "Observed"
-                if row["price_change_percent"] is not None
-                else "Need 10 sales"
-                if row["supply_count"]
-                else "No items"
-            ),
-        }
-        for row in brainrot_stats.values()
-    ]
-    st.dataframe(reference_rows, hide_index=True, width="stretch")
+        st.subheader("Sale price history by brainrot")
+        price_history = analytics.price_history_by_type()
+        brainrot_names = {row["brainrot_id"]: row["name"] for row in stats}
+        price_rows = [
+            {
+                "day": point["day"],
+                "brainrot": brainrot_names[brainrot_id],
+                "price": point["price"],
+            }
+            for brainrot_id, points in price_history.items()
+            for point in points
+        ]
+        if price_rows:
+            st.line_chart(
+                price_rows,
+                x="day",
+                y="price",
+                color="brainrot",
+                x_label="Day",
+                y_label="Sale price (coins)",
+            )
+        else:
+            st.info("No completed sales yet; no sale prices are available.")
+
+        recent_sales = list(reversed(simulation.trades[-20:]))
+        st.subheader("Recent completed sales")
+        if recent_sales:
+            st.dataframe(
+                [
+                    {
+                        "Day": trade.day,
+                        "Brainrot": trade.brainrot_name,
+                        "Rarity": trade.rarity,
+                        "Buyer": trade.buyer_id,
+                        "Seller": trade.seller_id,
+                        "Price (coins)": trade.price,
+                    }
+                    for trade in recent_sales
+                ],
+                hide_index=True,
+                width="stretch",
+            )
+        else:
+            st.info("No completed sales to display yet.")
 
     summaries = analytics.agent_summaries()
-    st.subheader("Wealth by agent")
-    st.bar_chart(
-        analytics.wealth_distribution(),
-        x="agent_id",
-        y="estimated_wealth",
-        color="strategy",
-        x_label="Agent",
-        y_label="Estimated wealth (coins)",
-    )
+    with st.expander("Agents and strategies"):
+        st.subheader("Wealth by agent")
+        st.bar_chart(
+            analytics.wealth_distribution(),
+            x="agent_id",
+            y="estimated_wealth",
+            color="strategy",
+            x_label="Agent",
+            y_label="Estimated wealth (coins)",
+        )
 
-    strategy_rows = analytics.strategy_comparison()
-    st.dataframe(
-        [
-            {
-                "Strategy": row["strategy"],
-                "Agents": row["agent_count"],
-                "Median wealth (coins)": row["median_wealth"],
-                "Agents with trades": row["trade_participant_count"],
-                "Trade participation (%)": round(
-                    row["trade_participation_rate"] * 100, 1
-                ),
-            }
-            for row in strategy_rows
-        ],
-        hide_index=True,
-        width="stretch",
-    )
-
-    st.subheader("Agent inventory and balances")
-    st.dataframe(
-        [
-            {
-                "Agent": row["agent_id"],
-                "Strategy": row["strategy"],
-                "Cash (coins)": row["cash"],
-                "Inventory items": row["inventory_count"],
-                "Inventory value (coins)": row["inventory_value"],
-                "Estimated wealth (coins)": row["estimated_wealth"],
-                "Uses base estimate": row["uses_base_value_estimate"],
-            }
-            for row in summaries
-        ],
-        hide_index=True,
-        width="stretch",
-    )
-
-    st.subheader("Recent completed sales")
-    recent_sales = list(reversed(simulation.trades[-20:]))
-    if recent_sales:
+        st.subheader("Strategy comparison")
         st.dataframe(
             [
                 {
-                    "Day": trade.day,
-                    "Item": trade.item_id,
-                    "Brainrot": trade.brainrot_name,
-                    "Rarity": trade.rarity,
-                    "Buyer": trade.buyer_id,
-                    "Seller": trade.seller_id,
-                    "Price (coins)": trade.price,
+                    "Strategy": row["strategy"],
+                    "Agents": row["agent_count"],
+                    "Median wealth (coins)": row["median_wealth"],
+                    "Agents with trades": row["trade_participant_count"],
+                    "Trade participation (%)": round(
+                        row["trade_participation_rate"] * 100, 1
+                    ),
                 }
-                for trade in recent_sales
+                for row in analytics.strategy_comparison()
             ],
             hide_index=True,
             width="stretch",
         )
-    else:
-        st.info("No completed sales to display yet.")
+
+        st.subheader("Agent inventory and balances")
+        st.dataframe(
+            [
+                {
+                    "Agent": row["agent_id"],
+                    "Strategy": row["strategy"],
+                    "Cash (coins)": row["cash"],
+                    "Inventory items": row["inventory_count"],
+                    "Inventory value (coins)": row["inventory_value"],
+                    "Estimated wealth (coins)": row["estimated_wealth"],
+                }
+                for row in summaries
+            ],
+            hide_index=True,
+            width="stretch",
+        )
 
 
 def main() -> None:
