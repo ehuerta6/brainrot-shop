@@ -12,8 +12,8 @@ from repositories.listing_repo import ListingRepo
 from repositories.user_repo import UserRepo
 from services.item_service import ItemService
 from services.listing_service import ListingService
-from services.user_service import UserService
 from services.market_service import MarketService
+from services.user_service import UserService
 
 
 @pytest.fixture

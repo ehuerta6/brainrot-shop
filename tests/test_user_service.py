@@ -1,6 +1,10 @@
 import pytest
 
-from app.exceptions.user_error import DuplicateUsernameError, InvalidAmountError, InsufficientBalanceError
+from app.exceptions.user_error import (
+    DuplicateUsernameError,
+    InsufficientBalanceError,
+    InvalidAmountError,
+)
 
 
 class TestUserServiceCreateUser:

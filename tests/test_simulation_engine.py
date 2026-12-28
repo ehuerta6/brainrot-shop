@@ -1,5 +1,4 @@
 import pytest
-
 from simulation.engine import (
     SimulationConfig,
     SimulationEngine,

@@ -1,5 +1,5 @@
-from services.listing_service import ListingService
 from exceptions.base_error import BrainrotShopError
+from services.listing_service import ListingService
 
 listing_service = ListingService()
 
@@ -27,7 +27,7 @@ def prompt_create_listing() -> None:
 
     try:
         listing = listing_service.create_listing(item_id, seller_id, price)
-        print(f"\nListing created!")
+        print("\nListing created!")
         print(f"  Listing ID: {listing['listing_id']}")
         print(f"  Item ID:    {listing['item_id']}")
         print(f"  Seller ID:  {listing['seller_id']}")

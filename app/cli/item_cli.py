@@ -1,5 +1,5 @@
-from services.item_service import ItemService
 from exceptions.base_error import BrainrotShopError
+from services.item_service import ItemService
 
 item_service = ItemService()
 
@@ -29,7 +29,7 @@ def prompt_create_item() -> None:
 
     try:
         item = item_service.create_item(name, rarity, value, owner_id)
-        print(f"\nItem created!")
+        print("\nItem created!")
         print(f"  ID:     {item['item_id']}")
         print(f"  Name:   {item['item_name']}")
         print(f"  Rarity: {item['rarity']}")
