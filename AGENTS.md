@@ -6,6 +6,7 @@
 - Read the relevant models, repositories, services, CLI/API entry points, and tests before changing behavior. Preserve the existing architecture unless an issue requires a concrete change.
 - Treat each GitHub issue as a separate change and open one pull request per issue. Include `Closes #<number>` in that issue's PR.
 - Do not start work outside the accepted issue scope. Check for an existing PR before implementing an issue.
+- Changes to `master` go through pull requests and require the `test` GitHub Actions check to pass.
 
 ## Reusable workflows
 
