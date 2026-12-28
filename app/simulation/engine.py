@@ -227,8 +227,10 @@ class SimulationEngine:
             markup = self.random.randint(0, 4)
         return self.reference_price(item.item_type) + markup
 
-    def reference_price(self, item_type: str) -> int:
+    def reference_price(self, item_type: str) -> int | None:
         """Return the latest sales median, or the base estimate before a sale."""
+        if not self.type_supply[item_type]:
+            return None
         recent_prices = [
             trade.price
             for trade in self.trades
@@ -236,8 +238,6 @@ class SimulationEngine:
         ][-5:]
         if recent_prices:
             return max(1, round(median(recent_prices)))
-        if not self.type_supply[item_type]:
-            return 10
         return max(
             item.base_value
             for item in self.items.values()

@@ -90,6 +90,19 @@ def test_reference_prices_and_price_history_use_completed_sales_only():
     assert analytics.price_history_by_type()["type-2"] == []
 
 
+def test_type_without_items_has_no_reference_price_or_base_estimate():
+    analytics = SimulationAnalytics(
+        SimulationEngine(
+            SimulationConfig(population=3, item_count=1, type_count=3)
+        )
+    )
+
+    assert analytics.reference_prices()["type-2"] == {
+        "price": None,
+        "uses_base_value_estimate": False,
+    }
+
+
 def test_agent_wealth_marks_base_value_estimates_and_includes_inventory():
     analytics = SimulationAnalytics(_simulation_with_sales_and_quiet_day())
     summaries = analytics.agent_summaries()

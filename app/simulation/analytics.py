@@ -30,7 +30,10 @@ class SimulationAnalytics:
         return {
             item_type: {
                 "price": self.simulation.reference_price(item_type),
-                "uses_base_value_estimate": item_type not in traded_types,
+                "uses_base_value_estimate": (
+                    self.simulation.type_supply[item_type] > 0
+                    and item_type not in traded_types
+                ),
             }
             for item_type in self.simulation.type_supply
         }
