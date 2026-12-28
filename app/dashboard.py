@@ -1,3 +1,5 @@
+from pathlib import Path
+
 import streamlit as st
 
 from simulation import SimulationAnalytics, SimulationConfig, SimulationEngine
@@ -5,6 +7,7 @@ from simulation.catalog import BRAINROT_CATALOG
 
 
 DEFAULT_SETTINGS = SimulationConfig()
+BRAINROT_ROSTER_ART = Path(__file__).parent / "assets" / "brainrot-collection.png"
 
 
 def _initialize_session() -> None:
@@ -219,6 +222,11 @@ def _render_live_dashboard() -> None:
     )
 
     st.subheader("Brainrot collection")
+    st.image(
+        BRAINROT_ROSTER_ART,
+        width=720,
+        caption="Original BrainrotShop character collection",
+    )
     for start in range(0, len(stats), 3):
         card_columns = st.columns(3)
         for column, row in zip(card_columns, stats[start:start + 3]):

@@ -64,6 +64,7 @@ def test_dashboard_keeps_controls_and_seeded_run_results():
         "Tiki Toki Tamborín" in markdown.value
         for markdown in app.markdown
     )
+    assert len(app.image) == 1
     assert not app.exception
 
     app.button(key="reset-simulation").click().run()
