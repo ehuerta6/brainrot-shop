@@ -225,9 +225,12 @@ class SimulationEngine:
         }[agent.strategy]
         if agent.strategy == "random":
             markup = self.random.randint(0, 4)
-        return self._reference_price(item.item_type) + markup
+        return self.reference_price(item.item_type) + markup
 
-    def _reference_price(self, item_type: str) -> int:
+    def reference_price(self, item_type: str) -> int | None:
+        """Return the latest sales median, or the base estimate before a sale."""
+        if not self.type_supply[item_type]:
+            return None
         recent_prices = [
             trade.price
             for trade in self.trades
@@ -235,8 +238,6 @@ class SimulationEngine:
         ][-5:]
         if recent_prices:
             return max(1, round(median(recent_prices)))
-        if not self.type_supply[item_type]:
-            return 10
         return max(
             item.base_value
             for item in self.items.values()
@@ -271,7 +272,7 @@ class SimulationEngine:
             markdown = age // max(1, self.config.preference_interval // 2)
             listing.price = max(
                 1,
-                self._reference_price(item.item_type)
+                self.reference_price(item.item_type)
                 + self._strategy_markup(agent.strategy)
                 - markdown
                 - competing,
@@ -310,7 +311,7 @@ class SimulationEngine:
         return self._execute_purchase(candidates[0].listing_id, agent.agent_id, day)
 
     def _wants_item(self, agent: Agent, item: Item, listing: Listing) -> bool:
-        reference = self._reference_price(item.item_type)
+        reference = self.reference_price(item.item_type)
         if agent.strategy == "collector":
             return (
                 item.item_type == agent.preferred_type

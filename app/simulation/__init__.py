@@ -1,3 +1,9 @@
 from .engine import SimulationConfig, SimulationEngine, SimulationPurchaseError
+from .analytics import SimulationAnalytics
 
-__all__ = ["SimulationConfig", "SimulationEngine", "SimulationPurchaseError"]
+__all__ = [
+    "SimulationAnalytics",
+    "SimulationConfig",
+    "SimulationEngine",
+    "SimulationPurchaseError",
+]
