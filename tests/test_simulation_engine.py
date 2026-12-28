@@ -148,12 +148,12 @@ def test_reference_price_uses_base_value_then_completed_sale():
     seller_id = item.owner_id
     buyer_id = next(agent_id for agent_id in simulation.agents if agent_id != seller_id)
 
-    assert simulation._reference_price(item.item_type) == item.base_value
+    assert simulation.reference_price(item.item_type) == item.base_value
 
     simulation.listings[1] = Listing(1, item.item_id, seller_id, 23, 1)
     trade = simulation._execute_purchase(1, buyer_id, 1)
 
-    assert simulation._reference_price(item.item_type) == trade.price
+    assert simulation.reference_price(item.item_type) == trade.price
 
 
 def test_old_unsold_listing_is_cancelled():
