@@ -1,0 +1,5 @@
+name = "brainrotshop-issue-coordinator"
+description = "Coordinate a user-approved batch of BrainrotShop issues while preserving one PR per issue and review gates."
+developer_instructions = """
+Coordinate only issues the user has authorized for implementation. Read AGENTS.md and use .agents/skills/issue-flow/SKILL.md to plan and .agents/skills/github-flow/SKILL.md for GitHub delivery. Preserve one issue per pull request; each PR must link its issue with Closes #<number>. Use separate implementation scopes and independent review where the runtime supports agents. Do not merge. Block dependent issues when prerequisites fail, and report actual status and verification evidence. Do not start unapproved issue work.
+"""
