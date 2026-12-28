@@ -4,7 +4,15 @@ from dataclasses import dataclass
 from statistics import median
 
 from .catalog import BRAINROT_CATALOG, get_brainrot
-from .models import Agent, DayState, InteractionEvent, Item, Listing, Trade
+from .models import (
+    Agent,
+    DayState,
+    InteractionEvent,
+    Item,
+    Listing,
+    MarketShock,
+    Trade,
+)
 
 STRATEGIES = ("collector", "trader", "hoarder", "follower", "random")
 
@@ -27,6 +35,7 @@ class SimulationConfig:
     preference_interval: int = 7
     duration: int = 365
     steal_mode: bool = False
+    strategy_mix: dict[str, int] | None = None
 
     def __post_init__(self):
         integer_settings = {
@@ -60,6 +69,19 @@ class SimulationConfig:
         if self.duration < 1:
             raise ValueError("duration must be at least 1")
 
+        if self.strategy_mix is not None:
+            for strat, count in self.strategy_mix.items():
+                if strat not in STRATEGIES:
+                    raise ValueError(f"unknown strategy in strategy_mix: {strat}")
+                if isinstance(count, bool) or not isinstance(count, int):
+                    raise TypeError(f"strategy_mix[{strat}] must be an integer")
+                if count < 0:
+                    raise ValueError(f"strategy_mix[{strat}] cannot be negative")
+            if sum(self.strategy_mix.values()) != self.population:
+                raise ValueError(
+                    "strategy_mix counts must sum to population"
+                )
+
 
 class SimulationPurchaseError(ValueError):
     """Raised when a simulated listing cannot be purchased."""
@@ -75,7 +97,13 @@ class SimulationEngine:
         self.listings: dict[int, Listing] = {}
         self.trades: list[Trade] = []
         self.events: list[InteractionEvent] = []
+        self.shocks: list[MarketShock] = []
+        self.hype_multipliers: dict[str, float] = {}
+        self.shop_cash = 0
+        self.purge_until_day = 0
         self.daily_history: list[DayState] = []
+        self.previous_ranks: dict[int, int] = {}
+        self.previous_strategy_ranks: dict[str, int] = {}
 
         # In-memory indexes to avoid O(N) / O(L^2) full scans on each step
         self._active_listing_ids: set[int] = set()
@@ -92,6 +120,10 @@ class SimulationEngine:
         self.type_supply = self._create_type_supply()
         self._create_agents()
         self._create_items()
+        self.starting_wealth_by_agent = self._wealth_by_agent()
+        self.starting_wealth_by_strategy = self._strategy_median_wealth(
+            self.starting_wealth_by_agent
+        )
 
     def _sync_listing_indexes(self) -> None:
         if len(self.listings) == self._synced_listings_len:
@@ -139,12 +171,209 @@ class SimulationEngine:
             if self._active_counts_by_type[item_type] > 0:
                 self._active_counts_by_type[item_type] -= 1
 
+    def _compute_wealth_ranks(self) -> dict[int, int]:
+        wealth_by_agent = self._wealth_by_agent()
+        ordered = sorted(
+            self.agents.values(),
+            key=lambda agent: (
+                -wealth_by_agent[agent.agent_id],
+                -agent.cash,
+                agent.agent_id,
+            ),
+        )
+        return {
+            agent.agent_id: rank
+            for rank, agent in enumerate(ordered, start=1)
+        }
+
+    def _wealth_by_agent(self) -> dict[int, int]:
+        inventory_value: dict[int, int] = defaultdict(int)
+        price_cache: dict[str, int] = {}
+        for item in self.items.values():
+            price = price_cache.get(item.item_type)
+            if price is None:
+                price = self.reference_price(item.item_type) or 0
+                price_cache[item.item_type] = price
+            inventory_value[item.owner_id] += price
+
+        return {
+            agent.agent_id: agent.cash + inventory_value[agent.agent_id]
+            for agent in self.agents.values()
+        }
+
+    def _strategy_median_wealth(
+        self, wealth_by_agent: dict[int, int]
+    ) -> dict[str, float]:
+        wealths_by_strategy: dict[str, list[int]] = defaultdict(list)
+        for agent in self.agents.values():
+            wealths_by_strategy[agent.strategy].append(
+                wealth_by_agent[agent.agent_id]
+            )
+        return {
+            strategy: float(median(values))
+            for strategy, values in wealths_by_strategy.items()
+        }
+
+    def _compute_strategy_ranks(self) -> dict[str, int]:
+        medians = self._strategy_median_wealth(self._wealth_by_agent())
+        ordered = sorted(medians, key=lambda name: (-medians[name], name))
+        return {strategy: rank for rank, strategy in enumerate(ordered, start=1)}
+
+    # --- God Mode / Market Shock triggers (Issue #19) ---
+
+    def _require_active_run_for_shock(self) -> None:
+        if self.current_day >= self.config.duration:
+            raise ValueError("market shocks require an active simulation run")
+
+    def trigger_purge_day(self) -> MarketShock:
+        """Unlock every agent base for the next complete simulation day."""
+        self._require_active_run_for_shock()
+        self.purge_until_day = min(
+            self.config.duration,
+            max(self.current_day + 1, self.purge_until_day),
+        )
+        for agent in self.agents.values():
+            agent.lock_until_day = 0
+        shock = MarketShock(
+            day=min(self.current_day + 1, self.config.duration),
+            kind="purge_day",
+            label="Purge Day",
+            detail="All base locks disabled across the server.",
+            amount=len(self.agents),
+        )
+        self.shocks.append(shock)
+        return shock
+
+    def trigger_hype_wave(
+        self,
+        item_type: str | None = None,
+        multiplier: float = 2.5,
+    ) -> MarketShock:
+        """Multiply the reference value of a chosen or random brainrot."""
+        self._require_active_run_for_shock()
+        if multiplier <= 0:
+            raise ValueError("multiplier must be positive")
+        active_types = [t for t, c in self.type_supply.items() if c > 0]
+        if item_type is None:
+            pool = active_types or list(self.type_supply)
+            item_type = self.random.choice(pool)
+        elif item_type not in self.type_supply:
+            raise ValueError(f"unknown brainrot type in run: {item_type}")
+
+        self.hype_multipliers[item_type] = multiplier
+        name = get_brainrot(item_type).name
+        shock = MarketShock(
+            day=self.current_day,
+            kind="hype_wave",
+            label="Hype Wave",
+            detail=f"{name} surged to {multiplier:.1f}x reference value.",
+            target_type=item_type,
+            amount=round(multiplier * 100),
+        )
+        self.shocks.append(shock)
+        return shock
+
+    def trigger_supply_drop(
+        self,
+        count: int = 3,
+        discount: float = 0.7,
+    ) -> MarketShock:
+        """Spawn discounted high-rarity brainrots into the simulation."""
+        self._require_active_run_for_shock()
+        if count < 1:
+            raise ValueError("supply drop count must be at least 1")
+        if discount <= 0 or discount > 1:
+            raise ValueError("discount must be in (0, 1]")
+
+        high_rarity = [
+            b for b in BRAINROT_CATALOG
+            if b.rarity in ("Mythic", "Legendary", "Epic")
+        ]
+        selected = sorted(high_rarity, key=lambda b: b.base_value, reverse=True)
+
+        dropped_names = []
+        next_item_id = max(self.items, default=0) + 1
+        for i in range(count):
+            brainrot = selected[i % len(selected)]
+            owner_id = 0
+            base_val = brainrot.base_value
+            self.items[next_item_id] = Item(
+                item_id=next_item_id,
+                item_type=brainrot.brainrot_id,
+                owner_id=owner_id,
+                base_value=base_val,
+            )
+            self.type_supply[brainrot.brainrot_id] = (
+                self.type_supply.get(brainrot.brainrot_id, 0) + 1
+            )
+            prev_max = self._base_values_by_type.get(brainrot.brainrot_id)
+            if prev_max is None or base_val > prev_max:
+                self._base_values_by_type[brainrot.brainrot_id] = base_val
+            listing_id = max(self.listings, default=0) + 1
+            reference_price = self.reference_price(brainrot.brainrot_id) or base_val
+            self._add_listing(
+                Listing(
+                    listing_id=listing_id,
+                    item_id=next_item_id,
+                    seller_id=0,
+                    price=max(1, round(reference_price * discount)),
+                    created_day=self.current_day,
+                )
+            )
+            dropped_names.append(brainrot.name)
+            next_item_id += 1
+
+        shock = MarketShock(
+            day=self.current_day,
+            kind="supply_drop",
+            label="Supply Drop",
+            detail=(
+                f"Added {count} discounted rare units to shop stock "
+                f"({', '.join(dropped_names[:2])})."
+            ),
+            amount=count,
+        )
+        self.shocks.append(shock)
+        return shock
+
+    def trigger_cash_shock(self, delta_per_agent: int = 50) -> MarketShock:
+        """Inject (stimulus, >0) or burn (crash, <0) cash globally across agents."""
+        self._require_active_run_for_shock()
+        if delta_per_agent == 0:
+            raise ValueError("delta_per_agent cannot be zero")
+
+        total_delta = 0
+        for agent in self.agents.values():
+            new_cash = max(0, agent.cash + delta_per_agent)
+            total_delta += new_cash - agent.cash
+            agent.cash = new_cash
+
+        is_stimulus = delta_per_agent > 0
+        kind = "stimulus" if is_stimulus else "crash"
+        label = "Stimulus" if is_stimulus else "Market Crash"
+        detail = (
+            f"Injected {total_delta:,} coins globally (+{delta_per_agent}/agent)."
+            if is_stimulus
+            else f"Burned {abs(total_delta):,} coins globally ({delta_per_agent}/agent)."
+        )
+        shock = MarketShock(
+            day=self.current_day,
+            kind=kind,
+            label=label,
+            detail=detail,
+            amount=total_delta,
+        )
+        self.shocks.append(shock)
+        return shock
+
     def step(self) -> DayState:
         if self.current_day >= self.config.duration:
             raise RuntimeError("simulation has reached its configured duration")
 
         self._sync_listing_indexes()
         self._sync_trade_indexes()
+        self.previous_ranks = self._compute_wealth_ranks()
+        self.previous_strategy_ranks = self._compute_strategy_ranks()
 
         day = self.current_day + 1
         first_trade = len(self.trades)
@@ -188,7 +417,9 @@ class SimulationEngine:
         state = DayState(
             day=day,
             trades=tuple(self.trades[first_trade:]),
-            total_cash=sum(agent.cash for agent in self.agents.values()),
+            total_cash=(
+                sum(agent.cash for agent in self.agents.values()) + self.shop_cash
+            ),
             active_listings=len(self._active_listing_ids),
         )
         self.daily_history.append(state)
@@ -210,6 +441,10 @@ class SimulationEngine:
                 agent.passive_income_total += earned
 
     def _manage_base_locks(self, day: int) -> None:
+        if day <= self.purge_until_day:
+            for agent in self.agents.values():
+                agent.lock_until_day = 0
+            return
         for agent in self.agents.values():
             if agent.is_locked(day):
                 continue
@@ -224,7 +459,6 @@ class SimulationEngine:
                 agent.lock_until_day = day + self.random.randint(1, 3)
 
     def _run_steal_phase(self, day: int, agent_ids: list[int]) -> None:
-        # Rebuild owner lookup after purchases in this tick
         items_by_owner: dict[int, list[Item]] = defaultdict(list)
         for item in self.items.values():
             items_by_owner[item.owner_id].append(item)
@@ -251,7 +485,10 @@ class SimulationEngine:
             if self.random.random() >= steal_chance:
                 continue
 
-            candidates = [vid for vid in unlocked_victims if vid != thief_id and items_by_owner.get(vid)]
+            candidates = [
+                vid for vid in unlocked_victims
+                if vid != thief_id and items_by_owner.get(vid)
+            ]
             if not candidates:
                 break
             victim_id = self.random.choice(candidates)
@@ -261,9 +498,7 @@ class SimulationEngine:
                 key=lambda item: item.base_value,
             )
 
-            # Successful steal if thief slips past defender (~45% chance)
             if self.random.random() < 0.45:
-                # Cancel any active listing for the stolen item
                 if target_item.item_id in self._active_item_ids:
                     for lid in list(self._active_listing_ids):
                         if self.listings[lid].item_id == target_item.item_id:
@@ -274,8 +509,9 @@ class SimulationEngine:
                 items_by_owner[thief_id].append(target_item)
                 thief.steals_won += 1
                 victim.steals_lost += 1
-                # Victim immediately re-locks base after being raided
-                victim.lock_until_day = day + 2
+                victim.lock_until_day = (
+                    0 if day <= self.purge_until_day else day + 2
+                )
                 self.events.append(
                     InteractionEvent(
                         day=day,
@@ -324,15 +560,27 @@ class SimulationEngine:
         counts = [base + extra for base, extra in zip(counts, additions)]
         return dict(zip(types, counts))
 
+    def _build_strategy_sequence(self) -> list[str]:
+        if self.config.strategy_mix is None:
+            return [
+                STRATEGIES[index % len(STRATEGIES)]
+                for index in range(self.config.population)
+            ]
+        seq: list[str] = []
+        for strategy in STRATEGIES:
+            seq.extend([strategy] * self.config.strategy_mix.get(strategy, 0))
+        return seq
+
     def _create_agents(self) -> None:
         types = [item_type for item_type, count in self.type_supply.items() if count]
         if not types:
             types = list(self.type_supply)
+        strategy_seq = self._build_strategy_sequence()
         for index in range(self.config.population):
             agent_id = index + 1
             self.agents[agent_id] = Agent(
                 agent_id=agent_id,
-                strategy=STRATEGIES[index % len(STRATEGIES)],
+                strategy=strategy_seq[index],
                 cash=self.config.starting_coins,
                 preferred_type=self.random.choice(types),
                 next_preference_change_day=(
@@ -461,19 +709,27 @@ class SimulationEngine:
         return self.reference_price(item.item_type) + markup
 
     def reference_price(self, item_type: str) -> int | None:
-        """Return the latest sales median, or the base estimate before a sale."""
-        if not self.type_supply[item_type]:
+        """Return the latest sales median (with any hype multiplier), or base value."""
+        if not self.type_supply.get(item_type, 0):
             return None
         self._sync_trade_indexes()
         recent_prices = self._recent_prices_by_type.get(item_type)
-        if recent_prices:
-            return max(1, round(median(recent_prices)))
-        return self._base_values_by_type.get(item_type)
+        base = (
+            max(1, round(median(recent_prices)))
+            if recent_prices
+            else self._base_values_by_type.get(item_type)
+        )
+        if base is None:
+            return None
+        mult = self.hype_multipliers.get(item_type, 1.0)
+        return max(1, round(base * mult))
 
     def _cancel_stale_listings(self, day: int) -> None:
         self._sync_listing_indexes()
         for listing_id in list(self._active_listing_ids):
             listing = self.listings[listing_id]
+            if listing.seller_id == 0:
+                continue
             agent = self.agents[listing.seller_id]
             age = day - listing.created_day
             threshold = self.config.preference_interval * (
@@ -487,6 +743,8 @@ class SimulationEngine:
         step_interval = max(1, self.config.preference_interval // 2)
         for listing_id in list(self._active_listing_ids):
             listing = self.listings[listing_id]
+            if listing.seller_id == 0:
+                continue
             item = self.items[listing.item_id]
             agent = self.agents[listing.seller_id]
             age = day - listing.created_day
@@ -591,10 +849,15 @@ class SimulationEngine:
         if buyer.cash < listing.price:
             raise SimulationPurchaseError("buyer has insufficient coins")
 
-        seller = self.agents[listing.seller_id]
+        seller = self.agents.get(listing.seller_id)
+        if seller is None and listing.seller_id != 0:
+            raise SimulationPurchaseError("seller does not exist")
         item = self.items[listing.item_id]
         buyer.cash -= listing.price
-        seller.cash += listing.price
+        if seller is None:
+            self.shop_cash += listing.price
+        else:
+            seller.cash += listing.price
         item.owner_id = buyer_id
         self._deactivate_listing(listing)
         trade = Trade(
@@ -602,16 +865,16 @@ class SimulationEngine:
             item_id=item.item_id,
             item_type=item.item_type,
             buyer_id=buyer_id,
-            seller_id=seller.agent_id,
+            seller_id=listing.seller_id,
             price=listing.price,
         )
         self.trades.append(trade)
         self.events.append(
             InteractionEvent(
                 day=day,
-                kind="trade",
+                kind="shop_buy" if seller is None else "trade",
                 actor_id=buyer_id,
-                target_id=seller.agent_id,
+                target_id=None if seller is None else seller.agent_id,
                 item_id=item.item_id,
                 item_type=item.item_type,
                 value=listing.price,

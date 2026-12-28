@@ -53,6 +53,7 @@ def test_dashboard_keeps_controls_and_seeded_run_results():
     first_trades = list(app.session_state["simulation"].trades)
     assert app.session_state["running"] is False
     assert any(caption.value == "Status: Complete" for caption in app.caption)
+    assert app.button(key="shock-purge").disabled
     assert any(header.value == "Market pulse" for header in app.subheader)
     assert any(header.value == "Brainrot collection" for header in app.subheader)
     assert {expander.label for expander in app.expander} == {
@@ -120,4 +121,53 @@ def test_dashboard_marks_a_populated_brainrot_with_no_sales():
     assert sum(
         caption.value == "Needs 10 sales" for caption in app.caption
     ) == 2
+    assert not app.exception
+
+
+def test_dashboard_tracks_a_spectator_pick_through_completion():
+    app = _configure(
+        _app_test(),
+        population=5,
+        item_count=8,
+        type_count=3,
+        duration=2,
+    )
+    app.selectbox(key="prediction_kind").set_value("Agent").run()
+    app.number_input(key="prediction_agent").set_value(2).run()
+    app.button(key="start-simulation").click().run()
+
+    assert app.session_state["prediction"] == {"kind": "agent", "target": 2}
+    assert any("Tracking pick" in markdown.value for markdown in app.markdown)
+    while app.session_state["simulation"].current_day < 2:
+        app.run()
+
+    assert app.session_state["simulation"].current_day == 2
+    assert any(
+        "Prediction won" in markdown.value or "Prediction lost" in markdown.value
+        for markdown in app.markdown
+    )
+    app.button(key="reset-simulation").click().run()
+    assert app.session_state["prediction"] is None
+    assert not app.exception
+
+
+def test_dashboard_triggers_market_shock_and_runs_isolated_experiment():
+    app = _configure(
+        _app_test(),
+        population=5,
+        item_count=8,
+        type_count=3,
+        duration=2,
+    )
+    app.button(key="start-simulation").click().run()
+    simulation = app.session_state["simulation"]
+    app.button(key="shock-purge").click().run()
+
+    assert any(shock.kind == "purge_day" for shock in simulation.shocks)
+    assert any("Market shocks triggered" in caption.value for caption in app.caption)
+
+    app.number_input(key="arena_seeds").set_value(2)
+    app.button(key="run-experiment").click().run()
+    assert app.session_state["simulation"] is simulation
+    assert app.session_state["arena_result"]["num_seeds"] == 2
     assert not app.exception

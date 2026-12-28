@@ -67,9 +67,9 @@ def test_daily_sales_ignore_unsold_listings_and_keep_quiet_days():
     daily_sales = analytics.daily_sales()
 
     assert daily_sales == [
-        {"day": 1, "sale_count": 1, "volume": 8},
-        {"day": 2, "sale_count": 1, "volume": 12},
-        {"day": 3, "sale_count": 0, "volume": 0},
+        {"day": 1, "sale_count": 1, "volume": 8, "shock_count": 0},
+        {"day": 2, "sale_count": 1, "volume": 12, "shock_count": 0},
+        {"day": 3, "sale_count": 0, "volume": 0, "shock_count": 0},
     ]
     assert sum(day["sale_count"] for day in daily_sales) == 2
     assert sum(day["volume"] for day in daily_sales) == 20
