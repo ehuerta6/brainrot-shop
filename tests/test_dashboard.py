@@ -64,6 +64,7 @@ def test_dashboard_keeps_controls_and_seeded_run_results():
         "Tiki Toki Tamborín" in markdown.value
         for markdown in app.markdown
     )
+    assert len(app.image) == 1
     assert not app.exception
 
     app.button(key="reset-simulation").click().run()
@@ -88,7 +89,8 @@ def test_dashboard_explains_a_completed_run_with_no_items():
     assert app.session_state["simulation"].current_day == 1
     assert any(caption.value == "Status: Complete" for caption in app.caption)
     assert any(metric.value == "No items" for metric in app.metric)
-    assert any(metric.value == "No signal" for metric in app.metric)
+    assert any("No signal" in markdown.value for markdown in app.markdown)
+    assert any(caption.value == "No items in this run" for caption in app.caption)
     assert not app.exception
 
 
@@ -112,4 +114,11 @@ def test_dashboard_marks_a_populated_brainrot_with_no_sales():
     assert app.session_state["simulation"].trades == []
     assert "No sales" in market_prices
     assert "0" not in market_prices
+    assert not any(
+        metric.label in {"Rising", "Falling"}
+        for metric in app.metric
+    )
+    assert sum(
+        caption.value == "Needs 10 sales" for caption in app.caption
+    ) == 2
     assert not app.exception

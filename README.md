@@ -2,6 +2,10 @@
 
 BrainrotShop is a local, in-memory market simulator. It keeps its state in the current Streamlit session and does not write simulation data to the shop's JSON files.
 
+![Original BrainrotShop character collection](app/assets/brainrot-collection.png)
+
+The collection artwork is original and stored locally with the app.
+
 ## Run the dashboard
 
 Use Python 3.12 or newer:
